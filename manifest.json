@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.yuiitsu0.power-tab",
+  "name": "Power Tab",
+  "version": "1.0.0",
+  "author": "farid",
+  "license": "MIT",
+  "description": "Hidden power rail with Shutdown, Reboot, Lock, Logout, and Suspend, opened by holding Super for 3 seconds or tapping Super 3 times.",
+  "kinds": ["panel"],
+  "keepLoaded": true,
+  "entryPoints": { "panel": "PowerTab.qml" }
+}

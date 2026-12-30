@@ -1,0 +1,7 @@
+{
+  "action.shutdown": "Shutdown",
+  "action.reboot": "Reboot",
+  "action.lock": "Lock",
+  "action.logout": "Logout",
+  "action.suspend": "Suspend"
+}
