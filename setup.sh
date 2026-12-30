@@ -93,7 +93,7 @@ strip_marked_block() {
 }
 
 if (( UNINSTALL )); then
-  if [[ ! -f "$BINDINGS_FILE" ]] || ! grep -Fqx "$MARKER_START" "$BINDINGS_FILE"; then
+  if [[ ! -f "$BINDINGS_FILE" ]] || ! grep -Fqx -- "$MARKER_START" "$BINDINGS_FILE"; then
     echo "Power Tab trigger block is not present in $BINDINGS_FILE"
     exit 0
   fi
