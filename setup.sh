@@ -58,6 +58,8 @@ done
 
 [[ -f "$LUA_FILE" ]] || fail "missing trigger block: $LUA_FILE"
 
+LAST_BACKUP=""
+
 backup_bindings() {
   local base backup n
   base="$BINDINGS_FILE.bak.$(date -u +%Y%m%d%H%M%S)"
@@ -68,12 +70,23 @@ backup_bindings() {
     n=$((n + 1))
   done
   cp -p "$BINDINGS_FILE" "$backup"
+  LAST_BACKUP="$backup"
   echo "Backed up bindings to $backup"
+}
+
+restore_bindings() {
+  if [[ -n "${LAST_BACKUP:-}" && -f "$LAST_BACKUP" ]]; then
+    cp -p "$LAST_BACKUP" "$BINDINGS_FILE"
+    echo "Restored original bindings from $LAST_BACKUP" >&2
+  fi
 }
 
 reload_hyprland() {
   if command -v hyprctl >/dev/null 2>&1; then
-    hyprctl reload >/dev/null
+    if ! hyprctl reload >/dev/null 2>&1; then
+      echo "Hyprland reload failed." >&2
+      return 1
+    fi
     local errors
     errors=$(hyprctl configerrors 2>/dev/null || true)
     if [[ -n "$errors" ]]; then
@@ -82,6 +95,23 @@ reload_hyprland() {
       return 1
     fi
   fi
+}
+
+validate_markers() {
+  [[ -f "$BINDINGS_FILE" ]] || return 0
+  awk -v start="$MARKER_START" -v end="$MARKER_END" '
+    $0 == start { start_count++; if (in_block) bad = 1; in_block = 1; next }
+    $0 == end {
+      end_count++
+      if (!in_block) bad = 1
+      in_block = 0
+      next
+    }
+    END {
+      if (in_block || bad || start_count != end_count || start_count > 1) exit 1
+      exit 0
+    }
+  ' "$BINDINGS_FILE"
 }
 
 strip_marked_block() {
@@ -93,18 +123,26 @@ strip_marked_block() {
 }
 
 if (( UNINSTALL )); then
-  if [[ ! -f "$BINDINGS_FILE" ]] || ! grep -Fqx -- "$MARKER_START" "$BINDINGS_FILE"; then
+  if [[ ! -f "$BINDINGS_FILE" ]]; then
     echo "Power Tab trigger block is not present in $BINDINGS_FILE"
     exit 0
   fi
-  backup_bindings
-  tmp="$(mktemp "${BINDINGS_FILE}.tmp.XXXXXX")"
-  trap 'rm -f "$tmp"' EXIT
-  strip_marked_block >"$tmp"
-  mv "$tmp" "$BINDINGS_FILE"
-  trap - EXIT
-  reload_hyprland
-  echo "Removed Power Tab trigger block from $BINDINGS_FILE"
+  if grep -Fqx -- "$MARKER_START" "$BINDINGS_FILE" || grep -Fqx -- "$MARKER_END" "$BINDINGS_FILE"; then
+    validate_markers || fail "malformed Power Tab marker block in $BINDINGS_FILE; refusing to modify it"
+    backup_bindings
+    tmp="$(mktemp "${BINDINGS_FILE}.tmp.XXXXXX")"
+    trap 'rm -f "$tmp"' EXIT
+    strip_marked_block >"$tmp"
+    mv "$tmp" "$BINDINGS_FILE"
+    trap - EXIT
+    if ! reload_hyprland; then
+      restore_bindings
+      exit 1
+    fi
+    echo "Removed Power Tab trigger block from $BINDINGS_FILE"
+  else
+    echo "Power Tab trigger block is not present in $BINDINGS_FILE"
+  fi
   echo "Remove the plugin with: omarchy plugin remove $PLUGIN_ID"
   exit 0
 fi
@@ -121,7 +159,10 @@ if ! omarchy plugin list --json 2>/dev/null \
 fi
 
 mkdir -p "${BINDINGS_FILE%/*}"
+CHANGED=0
+CREATED=0
 if [[ -f "$BINDINGS_FILE" ]]; then
+  validate_markers || fail "malformed Power Tab marker block in $BINDINGS_FILE; refusing to modify it"
   tmp="$(mktemp "${BINDINGS_FILE}.tmp.XXXXXX")"
   trap 'rm -f "$tmp"' EXIT
   strip_marked_block >"$tmp"
@@ -138,14 +179,27 @@ if [[ -f "$BINDINGS_FILE" ]]; then
     backup_bindings
     mv "$tmp" "$BINDINGS_FILE"
     trap - EXIT
+    CHANGED=1
     echo "Updated Power Tab trigger block in $BINDINGS_FILE"
   fi
 else
   cp "$LUA_FILE" "$BINDINGS_FILE"
+  CREATED=1
+  CHANGED=1
   echo "Created $BINDINGS_FILE with the Power Tab trigger block"
 fi
 
-reload_hyprland
+if (( CHANGED )); then
+  if ! reload_hyprland; then
+    if (( CREATED )); then
+      rm -f "$BINDINGS_FILE"
+      echo "Removed newly created $BINDINGS_FILE after failed Hyprland reload/config check." >&2
+    else
+      restore_bindings
+    fi
+    exit 1
+  fi
+fi
 
 if command -v omarchy-notification-send >/dev/null 2>&1; then
   omarchy-notification-send --app-name "Power Tab" -g "󰐥" -u normal \
